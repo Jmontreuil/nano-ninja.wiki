@@ -88,11 +88,6 @@ of it. These decisions become assumptions everything else rests on.*
 - [ ] Define and lock the game palette as shader uniforms
 - [ ] Document pipeline settings in `docs/visual_bible.md`
 - [ ] Package techniques as reusable shader includes for later use
-- [ ] **Reflection shader** — wet floor and surface reflections for the cyberpunk environment
-  - [ ] Define reflection mask textures — greyscale masks painted in Aseprite controlling which surfaces reflect (puddles, polished floors, metal panels)
-  - [ ] Implement distorted screen-space reflection using mask as coverage map
-  - [ ] Run reflection through pixel art pipeline — dithered edges, palette restricted, animated at sprite framerate
-  - [ ] Document mask creation workflow in `docs/visual_bible.md`
 - [ ] Note: this work is also R&D for a potential pixel art shader
       asset pack — document decisions and reasoning throughout
 
@@ -117,10 +112,99 @@ of it. These decisions become assumptions everything else rests on.*
   - District tone mapping signatures — brightness, saturation, contrast
     per arcology district
   - CanvasLayer stack with motion_scale values
+  - Cavalier oblique angle — receding axis angle in degrees, locked
+  - Drop shadow convention — soft blob shadow beneath all objects,
+    perpendicular to floor plane, grounds objects in the projection
+  - Cinema 4D camera rig values — orthographic, angle, light direction
+  - Sprite render scale multiplier — render size vs game pixel size
+  - Normal map pipeline — diffuse render and normal map render per asset
+
+### Cinema 4D Art Pipeline
+- [ ] Build the master camera rig scene in Cinema 4D:
+  - Orthographic camera at locked cavalier oblique angle
+  - Ground plane reference
+  - Stand-in cube to verify projection at pixel scale
+  - Directional light at game's locked light angle (upper left conventional)
+  - Save as `master_camera_rig.c4d` — all subsequent asset scenes
+    inherit from this
+- [ ] Render test cube, bring into Aseprite, verify projection feels
+      correct at game pixel scale
+- [ ] Lock camera angle value and document in `docs/visual_bible.md`
+- [ ] Establish render resolution multiplier — game pixel height × 10
+      recommended starting point
+- [ ] Test dual render pass pipeline:
+  - Diffuse render — flat ambient light, clean form base for pixel art
+  - Normal map render — for Godot 2D lighting system
+- [ ] Verify normal map render imports correctly into Godot and responds
+      to PointLight2D nodes as expected
+- [ ] Run dedicated normal map angle test — see wiki Art Pipeline section
+      for full test procedure. Run before normal maps used on any
+      production asset.
+- [ ] Document pipeline in `docs/visual_bible.md`
+
+### Sprite Mirroring Decision
+Decide before any character art is produced whether directional sprites
+are hand-drawn per direction or mirrored for left/right pairs.
+
+**Mirroring downsides to weigh:**
+- Asymmetric details — holsters, scars, damaged armour — flip to wrong
+  side and break character consistency
+- Weapon hand swaps — sword in right hand becomes left hand when mirrored,
+  noticeable in a gesture-expressive combat game
+- Lighting breaks — locked directional light from upper left produces
+  shadows on the wrong side in mirrored sprites
+- Silhouette loses specificity — mathematically perfect mirror reads
+  slightly flat compared to hand-drawn per direction
+
+**Recommendation:**
+- Player character — draw all eight directions. Watched constantly,
+  weapon and attack animations are the centrepiece, lighting consistency
+  essential given Cinema 4D pipeline
+- Secondary enemies — mirroring acceptable as production compromise
+- Background characters — mirroring acceptable
+
+**Middle ground approach:** Use mirrored sprites in Phase 1 prototype
+to get the system working. Replace with correctly drawn directional
+sprites during art production once character design is locked.
+
+- [ ] Make mirroring decision and document in `docs/visual_bible.md`
+
+### Animation Scaffold
+A signal-driven animation base for the player and patrol drone. Not a
+full pipeline — just the architecture. Placeholder sprites slot in now,
+final art drops in when ready. The wiring is what matters here.
+
+**Goal:** Signals trigger animation states. Animation states play the
+correct clip. New art can be swapped in at any time without touching
+the underlying logic.
+
+- [ ] Set up `AnimationPlayer` on the player scene
+- [ ] Create placeholder animation clips:
+  - `idle`
+  - `dash_anticipation` — plays when charge starts
+  - `dash_charge` — loops while charge builds, scales with charge_pct
+  - `dash` — fires on release
+  - `dash_land` — arrival
+  - `i_frame`
+  - `attack` — stub, defined fully in Phase 1
+- [ ] Write `AnimationController` script — listens to signals and
+      drives `AnimationPlayer`:
+  - `sig_dash_charge_started` → play `dash_anticipation`
+  - `sig_dash_charge_building(charge_pct)` → drive `dash_charge`
+    state and scale visual intensity with charge percentage
+  - `sig_dash_charge_released` → play `dash`
+  - `sig_dash_charge_cancelled` → return to `idle`
+  - `sig_dash_ended` → play `dash_land` then return to `idle`
+  - `sig_invulnerability_started` → play `i_frame`
+  - Attack signal (stub) → play `attack`
+- [ ] Repeat for patrol drone — `idle` and `attack` states
+- [ ] Verify full signal → animation trigger chain works end to end
+
+**Design note:** The scaffold is the deliverable. Placeholder art is
+acceptable and expected. This base does not change when art improves —
+only the sprite frames swap out.
 
 **Milestone:** Pixel art shader pipeline is validated and documented.
-Scaling system feel is established and locked. Visual bible exists.
-Phase 1 prototype is built inside a defined visual framework.
 
 ---
 
@@ -141,10 +225,18 @@ feeling right before anything else is built on top of it.*
 - [ ] Left stick movement via `Input.get_vector()`
 - [ ] Acceleration and deceleration via lerp
 - [ ] Single dash — the core resource
-- [ ] Dash signals — `sig_dash_started`, `sig_dash_ended`, `sig_dash_ready`
+- [ ] Dash charge signals:
+  - `sig_dash_charge_started(direction)` — stick pulled back
+  - `sig_dash_charge_building(charge_pct)` — emitted each frame 0.0–1.0
+  - `sig_dash_charge_released(charge_pct)` — stick released, dash fires
+  - `sig_dash_charge_cancelled` — released without committing
+- [ ] Dash execution signals — `sig_dash_started`, `sig_dash_ended`,
+      `sig_dash_ready`
 - [ ] Invulnerability signals — `sig_invulnerability_started`,
       `sig_invulnerability_ended`
 - [ ] IFrameManager node — listens to invulnerability signals
+- [ ] Input method: flick and release — no button, stick motion is
+      the entire input
 
 ### Gestural Combat System — Core
 *Full gesture recognition from day one. Move library expands over time
